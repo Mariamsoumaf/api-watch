@@ -1,3 +1,4 @@
+{# PAGE 3: Monitor details - stats, response chart, checks, incidents, maintenance #}
 {% extends "base.html" %}
 {% block title %}{{ m.name }}{% endblock %}
 
@@ -66,8 +67,8 @@
             <td class="mono">{{ c.checked_at.strftime('%d %b %H:%M:%S') }}</td>
             <td><span class="pill {{ 'up' if c.is_up else 'down' }}">{{ 'Up' if c.is_up else 'Down' }}</span></td>
             <td class="mono">{{ c.status_code or '-' }}</td>
-            <td class="mono">{{ c.response_ms ~ ' ms' if c.response_ms is not none else '-' }}</td>
-            <td class="cell-sub">{{ c.error_message or '' }}</td>
+            <td class="mono">{{ c.response_ms ~ ' ms' if c.response_ms else '-' }}</td>
+            <td class="cell-sub">{{ c.error_message if not c.is_up else '' }}</td>
           </tr>
         {% else %}
           <tr><td colspan="5" class="empty">No checks yet.</td></tr>
@@ -88,13 +89,56 @@
             <span class="pill {{ i.status }}">{{ i.status }}</span>
           </div>
           <div class="mon-meta">From {{ i.started_at.strftime('%d %b %H:%M') }}
-            {% if i.resolved_at %} to {{ i.resolved_at.strftime('%d %b %H:%M') }}{% endif %}
+            {% if i.status == 'resolved' %} to {{ i.resolved_at.strftime('%d %b %H:%M') }}{% endif %}
             · {{ i.alerts_sent }} alert(s) sent</div>
         </div>
       </div>
     {% else %}
       <div class="empty">No incidents. Great!</div>
     {% endfor %}
+  </div>
+</div>
+<!-- Maintenance windows (version 2) -->
+<div class="card section-gap">
+  <div class="card-head">
+    <h2><i class="ti ti-tool"></i> Maintenance windows</h2>
+    <span class="muted" style="font-size:12.5px">No incidents or alerts during planned maintenance</span>
+  </div>
+
+  {% if m.role == 'owner' %}
+  <form class="filters" method="post" action="{{ url_for('add_maintenance', monitor_id=m.monitor_id) }}">
+    <label class="field">From <input type="datetime-local" name="starts_at" required></label>
+    <label class="field">To <input type="datetime-local" name="ends_at" required></label>
+    <input class="grow" name="reason" maxlength="255" required placeholder="Reason, e.g. Server upgrade" pattern=".*[A-Za-z].*" title="Use letters, not only numbers (e.g. not 12345)">
+    <button class="btn primary"><i class="ti ti-calendar-plus"></i> Schedule</button>
+  </form>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>State</th><th>From</th><th>To</th><th>Reason</th><th>Created by</th><th></th></tr></thead>
+      <tbody>
+      {% for w in windows %}
+        <tr>
+          <td><span class="pill {{ 'maintenance' if w.state == 'active' else ('pending' if w.state == 'upcoming' else 'paused') }}">{{ w.state|capitalize }}</span></td>
+          <td class="mono">{{ w.starts_at.strftime('%d %b %Y %H:%M') }}</td>
+          <td class="mono">{{ w.ends_at.strftime('%d %b %Y %H:%M') }}</td>
+          <td>{{ w.reason }}</td>
+          <td class="muted">{{ w.created_by_name }}</td>
+          <td>
+            {% if m.role == 'owner' %}
+            <form method="post" action="{{ url_for('delete_maintenance', window_id=w.window_id) }}"
+                  onsubmit="return confirm('Remove this maintenance window?')" class="actions">
+              <button class="btn icon danger" title="Remove"><i class="ti ti-trash"></i></button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No maintenance planned for this monitor.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
 {% endblock %}

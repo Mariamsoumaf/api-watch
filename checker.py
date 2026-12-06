@@ -1,93 +1,64 @@
-"""The background checker.
+"""Background checker: every 20 seconds, check the monitors that are due.
 
-Every few seconds it asks the database: "which active monitors are due?"
-Then it sends a request to each URL and saves the result in `checks`.
-
-The checker only INSERTs into `checks`.
-The database triggers do the rest:
-  - trg_check_incident  -> opens / closes incidents
-  - trg_incident_alerts -> creates alerts for project members
+It only INSERTs a row into `checks`. The database triggers do the rest:
+open / close incidents and create alerts.
 """
 import threading
 import time
 
-import mysql.connector
 import requests
 
-from config import Config
+from db import connect
 
-# Monitors that are active AND whose last check is older than their interval
-DUE_MONITORS_SQL = """
-SELECT m.monitor_id, m.url
-FROM monitors m
-LEFT JOIN (
-    SELECT monitor_id, MAX(checked_at) AS last_check
-    FROM checks
-    GROUP BY monitor_id
-) lc ON lc.monitor_id = m.monitor_id
-WHERE m.is_active = TRUE
-  AND (lc.last_check IS NULL
-       OR lc.last_check <= NOW() - INTERVAL m.interval_sec SECOND)
-"""
+# Active monitors whose last check is older than their interval
+DUE_MONITORS = """
+SELECT m.monitor_id, m.url FROM monitors m
+LEFT JOIN (SELECT monitor_id, MAX(checked_at) AS last FROM checks GROUP BY monitor_id) c
+       ON c.monitor_id = m.monitor_id
+WHERE m.is_active AND (c.last IS NULL OR c.last <= NOW() - INTERVAL m.interval_sec SECOND)"""
 
-INSERT_CHECK_SQL = """
+SAVE_CHECK = """
 INSERT INTO checks (monitor_id, checked_at, status_code, response_ms, is_up, error_message)
-VALUES (%s, NOW(), %s, %s, %s, %s)
-"""
+VALUES (%s, NOW(), %s, %s, %s, %s)"""
 
 
 def check_url(url):
-    """Send one request. Returns (status_code, response_ms, is_up, error)."""
-    start = time.perf_counter()
+    """Visit the URL like a browser -> (status code, time in ms, is it up?, error)."""
+    start = time.time()
     try:
-        resp = requests.get(
-            url,
-            timeout=Config.REQUEST_TIMEOUT,
-            headers={"User-Agent": "APIWatch/1.0"},
-        )
-        ms = int((time.perf_counter() - start) * 1000)
-        is_up = 200 <= resp.status_code < 400
-        error = None if is_up else f"HTTP {resp.status_code} {resp.reason}"[:255]
-        return resp.status_code, ms, is_up, error
+        r = requests.get(url, timeout=20, headers={"User-Agent": "APIWatch"})
+        up = r.status_code < 400                          # 2xx and 3xx = working
+        return r.status_code, int((time.time() - start) * 1000), up, "OK" if up else f"HTTP {r.status_code}"
     except requests.Timeout:
-        return None, None, False, f"Timeout after {Config.REQUEST_TIMEOUT}s"
-    except requests.RequestException as exc:
-        return None, None, False, f"{type(exc).__name__}: connection failed"[:255]
+        return 0, 0, False, "Timeout after 20s"            # 0 = no answer (no NULL)
+    except requests.RequestException:
+        return 0, 0, False, "Connection failed"
 
 
 def save_check(conn, monitor_id, url):
-    status, ms, is_up, error = check_url(url)
+    """Check one URL and save the result. Returns True if it is up."""
+    result = check_url(url)
     cur = conn.cursor()
-    cur.execute(INSERT_CHECK_SQL, (monitor_id, status, ms, is_up, error))
+    cur.execute(SAVE_CHECK, (monitor_id, *result))
     conn.commit()
     cur.close()
-    return is_up
+    return result[2]
 
 
-def run_due_checks():
-    """Check every monitor that is due. Used by the background thread."""
-    conn = mysql.connector.connect(**Config.DB)
-    try:
-        cur = conn.cursor(dictionary=True)
-        cur.execute(DUE_MONITORS_SQL)
-        due = cur.fetchall()
-        cur.close()
-        for row in due:
-            save_check(conn, row["monitor_id"], row["url"])
-    finally:
-        conn.close()
-
-
-def _loop():
+def loop():
     while True:
         try:
-            run_due_checks()
-        except Exception as exc:  # keep the thread alive if MySQL is down
-            print(f"[checker] error: {exc}")
-        time.sleep(Config.CHECKER_LOOP_SECONDS)
+            conn = connect()
+            cur = conn.cursor()
+            cur.execute(DUE_MONITORS)
+            for monitor_id, url in cur.fetchall():
+                save_check(conn, monitor_id, url)
+            conn.close()
+        except Exception as e:                            # keep running if MySQL is down
+            print("[checker] error:", e)
+        time.sleep(20)
 
 
 def start_checker():
-    thread = threading.Thread(target=_loop, daemon=True, name="api-watch-checker")
-    thread.start()
-    print(f"[checker] started, runs every {Config.CHECKER_LOOP_SECONDS}s")
+    threading.Thread(target=loop, daemon=True).start()
+    print("[checker] started, runs every 20s")

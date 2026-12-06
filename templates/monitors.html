@@ -1,3 +1,4 @@
+{# PAGE 2: Monitors - search, filters, add / edit / delete dialogs #}
 {% extends "base.html" %}
 {% block title %}Monitors{% endblock %}
 
@@ -23,7 +24,7 @@
     </select>
     <select name="state">
       <option value="">All states</option>
-      {% for s in ['up', 'down', 'paused'] %}
+      {% for s in ['up', 'down', 'maintenance', 'paused'] %}
         <option value="{{ s }}" {{ 'selected' if filters.state == s }}>{{ s|capitalize }}</option>
       {% endfor %}
     </select>
@@ -53,7 +54,7 @@
           <td>{{ m.project_name }} <span class="pill {{ m.role }}">{{ m.role }}</span></td>
           <td class="mono">{{ m.interval_sec }}s</td>
           <td class="muted">{{ m.checked_at|ago }}</td>
-          <td class="mono">{{ m.response_ms ~ ' ms' if m.response_ms is not none else '-' }}
+          <td class="mono">{{ m.response_ms ~ ' ms' if m.response_ms else '-' }}
             {% if m.status_code %}<div class="cell-sub">HTTP {{ m.status_code }}</div>{% endif %}</td>
           <td>
             <div class="actions">
@@ -95,7 +96,7 @@
           {% for p in owner_projects %}<option value="{{ p.project_id }}">{{ p.name }}</option>{% endfor %}
         </select>
       </label>
-      <label>Name <input name="name" required maxlength="100" placeholder="Login API"></label>
+      <label>Name <input name="name" required maxlength="100" placeholder="Login API" pattern=".*[A-Za-z].*" title="Use letters, not only numbers (e.g. not 12345)"></label>
       <label>URL <input name="url" type="url" required maxlength="500" placeholder="https://example.com/api/login"></label>
       <label>Check every (seconds) <input name="interval_sec" type="number" min="30" max="3600" value="60" required></label>
     </div>
@@ -111,7 +112,7 @@
   <form method="post" id="edit-form">
     <div class="dlg-head"><h3>Edit monitor</h3><button type="button" class="btn icon" data-close><i class="ti ti-x"></i></button></div>
     <div class="dlg-body">
-      <label>Name <input name="name" id="edit-name" required maxlength="100"></label>
+      <label>Name <input name="name" id="edit-name" required maxlength="100" pattern=".*[A-Za-z].*" title="Use letters, not only numbers (e.g. not 12345)"></label>
       <label>URL <input name="url" id="edit-url" type="url" required maxlength="500"></label>
       <label>Check every (seconds) <input name="interval_sec" id="edit-interval" type="number" min="30" max="3600" required></label>
     </div>

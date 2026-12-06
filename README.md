@@ -17,6 +17,8 @@ API Watch checks your websites and APIs automatically. It saves every check in t
 - **Background checker:** checks every active URL on its own interval
 - **Smart database:** triggers open and close incidents and create alerts automatically
 - **Roles:** project `owner` can edit, `viewer` can only watch
+- **Activity log (audit):** every add, edit and delete of a monitor is recorded by database triggers: who, when, and the old and new values
+- **Maintenance windows:** plan downtime in advance, so no incidents or alerts are created and uptime is not lowered
 
 ## 🧱 Tech stack
 
@@ -28,12 +30,13 @@ API Watch checks your websites and APIs automatically. It saves every check in t
 
 ## 🗄️ Database design
 
-7 related tables: `users`, `projects`, `project_members`, `monitors`, `checks`, `incidents`, `alerts`.
+9 related tables: `users`, `projects`, `project_members`, `monitors`, `checks`, `incidents`, `alerts`, `activity_log`, `maintenance_windows`.
 
 ```
 users ──< projects ──< monitors ──< checks
   │          │            └──────< incidents ──< alerts >── users
-  └──< project_members >──┘
+  └──< project_members >──┘ └──< maintenance_windows
+                              (monitors changes) ──► activity_log
 ```
 
 | Concept | Where it is used |
@@ -43,15 +46,16 @@ users ──< projects ──< monitors ──< checks
 | `NOT NULL`, `UNIQUE`, `CHECK`, `ENUM` | Emails, URLs per project, interval range, roles, status |
 | Many-to-many | `project_members` (users ↔ projects) |
 | Index | `checks(monitor_id, checked_at)` for fast reports |
-| View | `v_monitor_uptime`: uptime % and average response per monitor |
-| Triggers | `trg_check_incident`, `trg_incident_alerts` |
+| View | `v_monitor_uptime`: uptime % and average response (maintenance time excluded) |
+| Triggers | `trg_check_incident`, `trg_incident_alerts`, and 3 audit triggers on `monitors` (INSERT / UPDATE / DELETE with `OLD` and `NEW`) |
+| Session variable | `@current_user_id`: Flask tells MySQL who is working, so the audit triggers know who made a change |
 | Stored procedure | `get_user_dashboard(user_id)` |
 
 ### How the triggers work
 
 ```
 checker inserts a check ──► trg_check_incident
-                              ├─ down + no open incident → open incident ──► trg_incident_alerts → alerts for all members
+                              ├─ down + not in maintenance + no open incident → open incident ──► trg_incident_alerts → alerts
                               └─ up + open incident      → close incident
 ```
 
@@ -61,6 +65,7 @@ checker inserts a check ──► trg_check_incident
 
 Open `database/schema.sql` in MySQL Workbench and run it with the ⚡ button.
 (`database/queries.sql` has extra example queries for the presentation.)
+
 
 **2. Install the Python packages**
 
@@ -88,14 +93,14 @@ Open **http://127.0.0.1:5000**
 ```
 api-watch/
 ├── app.py              # Flask routes (the 4 pages + actions)
-├── db.py               # MySQL helper functions
+├── sql.py              # All SQL queries used by the website
+├── db.py               # Settings (from .env) + MySQL helper functions
 ├── checker.py          # Background URL checker
-├── config.py           # Settings (read from .env)
 ├── database/
 │   ├── schema.sql      # Tables, sample data, view, triggers, procedure
-│   └── queries.sql     # CRUD + JOIN examples
-├── templates/          # HTML pages (Jinja2)
-└── static/             # CSS and JavaScript
+│   └── queries.sql     # CRUD + JOIN examples + live demos
+├── templates/          # The HTML pages (Jinja2)
+└── static/             # style.css and main.js
 ```
 
 ## 🔮 Future ideas

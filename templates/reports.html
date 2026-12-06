@@ -1,3 +1,4 @@
+{# PAGE 4: Reports - search checks, uptime, incidents, teams, activity log #}
 {% extends "base.html" %}
 {% block title %}Reports{% endblock %}
 
@@ -34,7 +35,7 @@
           <td>{{ r.owner_name }}</td>
           <td><span class="pill {{ 'up' if r.is_up else 'down' }}">{{ 'Up' if r.is_up else 'Down' }}</span></td>
           <td class="mono">{{ r.status_code or '-' }}</td>
-          <td class="cell-sub">{{ r.error_message or '' }}</td>
+          <td class="cell-sub">{{ r.error_message if not r.is_up else '' }}</td>
         </tr>
       {% else %}
         <tr><td colspan="7" class="empty">No checks match your search.</td></tr>
@@ -102,6 +103,42 @@
           <td class="muted">{{ t.email }}</td>
           <td><span class="pill {{ t.role }}">{{ t.role }}</span></td>
         </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Activity log (version 2): filled automatically by the audit triggers -->
+<div class="card section-gap">
+  <div class="card-head">
+    <h2><i class="ti ti-history"></i> Activity log</h2>
+    <span class="muted mono">activity_log · filled by triggers</span>
+  </div>
+  <form class="filters" method="get">
+    {% for k in ['q', 'date_from', 'date_to', 'only_failed'] %}<input type="hidden" name="{{ k }}" value="{{ f[k] }}">{% endfor %}
+    <select name="log_action" onchange="this.form.submit()">
+      <option value="">All actions</option>
+      {% for a in ['INSERT', 'UPDATE', 'DELETE'] %}
+        <option value="{{ a }}" {{ 'selected' if log_action == a }}>{{ a }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  <div class="table-wrap" style="max-height:420px;overflow-y:auto">
+    <table>
+      <thead><tr><th>Time</th><th>Done by</th><th>Action</th><th>Monitor</th><th>Project</th><th>Details</th></tr></thead>
+      <tbody>
+      {% for l in activity %}
+        <tr>
+          <td class="mono">{{ l.created_at.strftime('%d %b %H:%M') }}</td>
+          <td>{{ l.done_by }}</td>
+          <td><span class="pill act-{{ l.action|lower }}">{{ l.action }}</span></td>
+          <td class="cell-title">{{ l.monitor_name }}</td>
+          <td class="muted">{{ l.project_name or '-' }}</td>
+          <td class="cell-sub mono">{{ l.details }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No activity yet. Add, edit or delete a monitor to see it here.</td></tr>
       {% endfor %}
       </tbody>
     </table>

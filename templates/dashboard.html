@@ -1,3 +1,4 @@
+{# PAGE 1: Dashboard - stats, monitors status, incidents, maintenance, alerts #}
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block head %}<meta http-equiv="refresh" content="60">{% endblock %}
@@ -49,7 +50,7 @@
         </div>
         <span class="pill {{ s }}">{{ s|capitalize }}</span>
         <div class="mon-ms">
-          <div class="mono">{{ m.response_ms ~ ' ms' if m.response_ms is not none else '-' }}</div>
+          <div class="mono">{{ m.response_ms ~ ' ms' if m.response_ms else '-' }}</div>
           <div class="mon-meta">{{ m.checked_at|ago }}</div>
         </div>
       </a>
@@ -71,6 +72,21 @@
         </a>
       {% else %}
         <div class="empty"><i class="ti ti-mood-happy" style="font-size:26px;color:var(--up)"></i><br>All systems are working.</div>
+      {% endfor %}
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Planned maintenance</h2></div>
+      {% for w in maintenance %}
+        <a class="feed-item" href="{{ url_for('monitor_detail', monitor_id=w.monitor_id) }}">
+          <div class="feed-icon blue"><i class="ti ti-tool"></i></div>
+          <div>
+            <div class="mon-name">{{ w.monitor_name }} {% if w.is_now %}<span class="pill maintenance">Now</span>{% endif %}</div>
+            <div class="mon-meta">{{ w.starts_at.strftime('%d %b %H:%M') }} - {{ w.ends_at.strftime('%d %b %H:%M') }} · {{ w.reason }}</div>
+          </div>
+        </a>
+      {% else %}
+        <div class="empty">No planned maintenance.</div>
       {% endfor %}
     </div>
 
